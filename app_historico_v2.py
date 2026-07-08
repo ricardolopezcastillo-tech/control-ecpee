@@ -2,8 +2,14 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import io
-from openpyxl import load_workbook
 import plotly.express as px
+from datetime import datetime
+# ---> PEGA AQUÍ LA NUEVA IMPORTACIÓN Y LA CONEXIÓN:
+from streamlit_gsheets import GSheetsConnection
+
+# 1. Creamos la conexión global con Google Sheets
+conn = st.connection("gsheets", type=GSheetsConnection)
+
 
 ARCHIVO_HISTORICO = "Historico_ECPEE.xlsx"
 
@@ -45,56 +51,45 @@ if st.sidebar.button("🆕 Crear Año Nuevo"):
 
 # 1. CONFIGURACIÓN DE MESES BASE
 meses = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
+from streamlit_gsheets import GSheetsConnection
+
+# 1. Creamos la conexión global con Google Sheets
+conn = st.connection("gsheets", type=GSheetsConnection)
+
 def cargar_anio(anio):
-
-    excel = pd.ExcelFile(ARCHIVO_HISTORICO)
-
-    df_encuestas = pd.read_excel(
-        excel,
-        sheet_name=f"ENCUESTAS_{anio}",
-        index_col=0
-    )
-
-    df_meta = pd.read_excel(
-        excel,
-        sheet_name=f"META_{anio}",
-        index_col=0
-    )
-
-    df_real = pd.read_excel(
-        excel,
-        sheet_name=f"REAL_{anio}",
-        index_col=0
-    )
-
-    return df_encuestas, df_meta, df_real
-
+    try:
+        # Leemos cada pestaña directamente desde la nube usando el argumento worksheet
+        df_encuestas = conn.read(worksheet=f"ENCUESTAS_{anio}", ttl=0)
+        df_meta = conn.read(worksheet=f"META_{anio}", ttl=0)
+        df_real = conn.read(worksheet=f"REAL_{anio}", ttl=0)
+        
+        # Aseguramos que la primera columna sea el índice (nombres/indicadores)
+        df_encuestas.set_index(df_encuestas.columns[0], inplace=True)
+        df_meta.set_index(df_meta.columns[0], inplace=True)
+        df_real.set_index(df_real.columns[0], inplace=True)
+        
+        return df_encuestas, df_meta, df_real
+    except Exception as e:
+        st.error(f"Error al cargar las pestañas desde Google Sheets para el año {anio}: {e}")
+        st.stop()
 
 def guardar_anio(anio):
+    """Actualiza las pestañas correspondientes en la hoja de Google Sheets."""
+    try:
+        # Reseteamos el índice temporalmente para que los nombres de las filas se suban como una columna
+        df_encuestas_subir = st.session_state.df_encuestas.reset_index()
+        df_meta_subir = st.session_state.df_meta.reset_index()
+        df_real_subir = st.session_state.df_real.reset_index()
+        
+        # Actualizamos cada pestaña de manera independiente en la nube
+        conn.update(worksheet=f"ENCUESTAS_{anio}", data=df_encuestas_subir)
+        conn.update(worksheet=f"META_{anio}", data=df_meta_subir)
+        conn.update(worksheet=f"REAL_{anio}", data=df_real_subir)
+        
+        st.toast(f"💾 ¡Datos del año {anio} guardados en Google Sheets con éxito!", icon="✅")
+    except Exception as e:
+        st.error(f"Error al guardar los datos en la nube: {e}")
 
-   def crear_nuevo_anio(anio_nuevo):
-
-    wb = load_workbook(ARCHIVO_HISTORICO)
-
-    hojas_base = {
-        "ENCUESTAS": "ENCUESTAS_2026",
-        "META": "META_2026",
-        "REAL": "REAL_2026"
-    }
-
-    for prefijo, hoja_base in hojas_base.items():
-
-        nombre_nuevo = f"{prefijo}_{anio_nuevo}"
-
-        if nombre_nuevo not in wb.sheetnames:
-
-            hoja_origen = wb[hoja_base]
-
-            hoja_nueva = wb.copy_worksheet(hoja_origen)
-
-            hoja_nueva.title = nombre_nuevo
-
-    wb.save(ARCHIVO_HISTORICO)
 
 
 
